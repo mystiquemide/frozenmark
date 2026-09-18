@@ -13,6 +13,10 @@ const run = promisify(execFile);
 // Nominal reference book used until the real agentic book is funded.
 // Labeled `reference` in every line — swapped for the live book later.
 const REFERENCE_BOOK = { RNVDAUSDT: 45, USDT: 3000, BTCUSDT_PERP: 0.25 };
+// T7 twin: the control book. Identical starting composition, never acts.
+// When the real book is seeded, twin = book composition AT SEED TIME,
+// frozen thereafter — the honest counterfactual.
+const TWIN_BOOK = { ...REFERENCE_BOOK };
 
 const DATA_DIR = new URL('../data/', import.meta.url).pathname;
 const LOG_PATH = DATA_DIR + 'snapshots.jsonl';
@@ -105,8 +109,11 @@ async function tick(n) {
     }
     line.haircuts = cachedHaircuts;
     try {
-      line.wedge = computeWedge(line, REFERENCE_BOOK, freezeWindow(new Date(line.ts)));
+      const win = freezeWindow(new Date(line.ts));
+      line.wedge = computeWedge(line, REFERENCE_BOOK, win);
       line.wedge.bookType = 'reference';
+      line.twin = computeWedge(line, TWIN_BOOK, win);
+      line.twin.bookType = 'twin-control';
     } catch (e) {
       line.wedgeError = String(e).slice(0, 200);
     }
