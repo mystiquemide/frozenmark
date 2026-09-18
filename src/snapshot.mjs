@@ -4,19 +4,38 @@
 // Usage: node src/snapshot.mjs [--interval-ms 60000]
 
 import { execFile } from 'node:child_process';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { computeWedge, freezeWindow } from './margin.mjs';
+import { readPaperAccount } from './account.mjs';
+import { paperReady } from './lib/paper.mjs';
 
 const run = promisify(execFile);
 
-// Nominal reference book used until the real agentic book is funded.
-// Labeled `reference` in every line — swapped for the live book later.
+// Nominal reference book used until a real book is seeded (data/book.json).
+// Labeled `reference` in every line — swapped for the seeded book when present.
 const REFERENCE_BOOK = { RNVDAUSDT: 45, USDT: 3000, BTCUSDT_PERP: 0.25 };
 // T7 twin: the control book. Identical starting composition, never acts.
-// When the real book is seeded, twin = book composition AT SEED TIME,
+// When a book is seeded, twin = book composition AT SEED TIME (book.twinBook),
 // frozen thereafter — the honest counterfactual.
 const TWIN_BOOK = { ...REFERENCE_BOOK };
+
+const BOOK_PATH = new URL('../data/book.json', import.meta.url).pathname;
+
+// Resolve the live wedge book: seeded paper book (demo fills + simulated
+// rToken collateral) when book.json exists, else the reference book.
+// Returns { book, twin, bookType } — twin is always frozen at seed composition.
+async function liveBook() {
+  if (paperReady() && existsSync(BOOK_PATH)) {
+    const [acct, seeded] = await Promise.all([
+      readPaperAccount(),
+      readFile(BOOK_PATH, 'utf8').then(JSON.parse).catch(() => ({}))
+    ]);
+    return { book: acct.book, twin: seeded.twinBook ?? TWIN_BOOK, bookType: 'paper-seeded' };
+  }
+  return { book: REFERENCE_BOOK, twin: TWIN_BOOK, bookType: 'reference' };
+}
 
 const DATA_DIR = new URL('../data/', import.meta.url).pathname;
 const LOG_PATH = DATA_DIR + 'snapshots.jsonl';
@@ -110,9 +129,11 @@ async function tick(n) {
     line.haircuts = cachedHaircuts;
     try {
       const win = freezeWindow(new Date(line.ts));
-      line.wedge = computeWedge(line, REFERENCE_BOOK, win);
-      line.wedge.bookType = 'reference';
-      line.twin = computeWedge(line, TWIN_BOOK, win);
+      const { book, twin, bookType } = await liveBook();
+      line.wedge = computeWedge(line, book, win);
+      line.wedge.bookType = bookType;
+      line.book = book;
+      line.twin = computeWedge(line, twin, win);
       line.twin.bookType = 'twin-control';
     } catch (e) {
       line.wedgeError = String(e).slice(0, 200);

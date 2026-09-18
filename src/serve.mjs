@@ -47,14 +47,15 @@ async function state() {
     if (!lastClassification || Math.abs((wedge.wedge ?? 0) - (lastClassifiedWedge ?? 0)) >= RECLASSIFY_DELTA) {
       lastClassification = await classify(wedge);
       lastClassifiedWedge = wedge.wedge;
-      const book = REF_BOOK(latest);
-      pendingCard = propose(wedge, lastClassification, book);
+      pendingCard = propose(wedge, lastClassification, latest?.book ?? {});
+      if (pendingCard && latest?.wedge?.bookType === 'paper-seeded') pendingCard.venue = 'paper';
     }
   }
 
   return {
     ts: latest?.ts ?? null,
     freezeActive: wedge?.freezeActive ?? false,
+    bookType: wedge?.bookType ?? 'reference',
     wedge: wedge ? { official: wedge.official, live: wedge.live, wedge: wedge.wedge, equityOfficial: wedge.equityOfficial, equityTrue: wedge.equityTrue, source: wedge.frozen?.RNVDAUSDT?.source } : null,
     twin: twin ? { official: twin.official, live: twin.live, wedge: twin.wedge } : null,
     classification: lastClassification,
@@ -62,10 +63,6 @@ async function state() {
     history,
     mode: LIVE ? 'LIVE' : 'PAPER'
   };
-}
-
-function REF_BOOK(latest) {
-  return { RNVDAUSDT: 45, USDT: 3000, BTCUSDT_PERP: 0.25 };
 }
 
 const server = createServer(async (req, res) => {

@@ -6,8 +6,12 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { paperBook, paperReady } from './lib/paper.mjs';
 
 const run = promisify(execFile);
+const BOOK_PATH = new URL('../data/book.json', import.meta.url).pathname;
 
 async function bgc(tool, args) {
   const { stdout } = await run('bgc', [tool, ...args.flatMap(([k, v]) => [`--${k}`, String(v)])], { timeout: 20_000 });
@@ -67,8 +71,55 @@ export async function readAccount() {
   };
 }
 
+// Paper mode: live Bitget demo account + simulated rToken leg from book.json.
+// Demo env doesn't list rTokens (verified 18 Sep 2026), so the collateral leg
+// is a labeled simulation; perps and equity are real demo fills/state.
+export async function readPaperAccount() {
+  const [{ book, account, positions }, seeded] = await Promise.all([paperBook(), readSeededBook()]);
+  const balances = [{ coin: 'USDT', qty: Number(account?.accountEquity ?? 0), venue: 'demo-futures' }];
+  for (const [sym, qty] of Object.entries(seeded.rtoken)) {
+    book[sym] = qty;
+    balances.push({ coin: sym, qty, simulated: true, note: 'rToken leg — demo env does not list rTokens' });
+  }
+  if (seeded.cashSim) book.USDT = Number(book.USDT ?? 0) + seeded.cashSim;
+  const perps = positions.map(p => ({
+    symbol: p.symbol,
+    size: (p.holdSide === 'short' ? -1 : 1) * Number(p.total ?? 0),
+    upnl: numOr(p.unrealizedPL),
+    liqPx: numOr(p.liquidationPrice),
+    raw: p
+  }));
+  return {
+    ts: new Date().toISOString(),
+    venue: 'bitget-demo',
+    funded: true,
+    book,
+    official: {
+      accountEquity: numOr(account?.accountEquity),
+      available: numOr(account?.available),
+      unrealisedPnl: numOr(account?.unrealizedPL),
+      crossedRiskRate: numOr(account?.crossedRiskRate)
+    },
+    settings: { accountMode: 'hybrid-classic-demo', venue: 'demo' },
+    seededBook: seeded,
+    balances, perps
+  };
+}
+
+export async function readSeededBook() {
+  if (!existsSync(BOOK_PATH)) return { rtoken: {}, cashSim: 0 };
+  try { return JSON.parse(await readFile(BOOK_PATH, 'utf8')); }
+  catch { return { rtoken: {}, cashSim: 0 }; }
+}
+
+// Unified entry: paper book when a seeded paper book exists, else live OAuth account.
+export async function readBook() {
+  if (paperReady() && existsSync(BOOK_PATH)) return readPaperAccount();
+  return readAccount();
+}
+
 if (process.argv[1]?.endsWith('account.mjs')) {
-  const out = await readAccount();
+  const out = await readBook();
   const { balances, perps, ...rest } = out;
   console.log(JSON.stringify({
     ...rest,
