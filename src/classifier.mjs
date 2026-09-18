@@ -1,14 +1,30 @@
 // Frozen Mark — wedge classifier (T5)
 // Qwen classifies the wedge: same divergence, different action per class.
-// OpenAI-compatible client; defaults to Alibaba Cloud DashScope intl endpoint.
+// OpenAI-compatible client; defaults to the hackathon's Qwen proxy endpoint.
 // Falls back to a rule-based classifier when no API key is configured —
 // the delta between rules and Qwen is itself the load-bearing proof.
 //
-// Env: QWEN_API_KEY, QWEN_BASE_URL (default DashScope intl), QWEN_MODEL (default qwen-plus)
+// Env: QWEN_API_KEY (or BITGET_QWEN_API_KEY), QWEN_BASE_URL, QWEN_MODEL.
+// Defaults point at the hackathon's Qwen proxy (per the S2 handbook);
+// override QWEN_BASE_URL/QWEN_MODEL for a direct DashScope key.
 
-const BASE_URL = process.env.QWEN_BASE_URL ?? 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1';
-const MODEL = process.env.QWEN_MODEL ?? 'qwen-plus';
-const KEY = process.env.QWEN_API_KEY;
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const ENV_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', '.env');
+const envFile = {};
+if (existsSync(ENV_PATH)) {
+  for (const line of readFileSync(ENV_PATH, 'utf8').split('\n')) {
+    const m = line.match(/^([A-Z_]+)=(.*)$/);
+    if (m) envFile[m[1]] = m[2].trim();
+  }
+}
+const env = (k) => process.env[k] || envFile[k] || undefined;
+
+const BASE_URL = env('QWEN_BASE_URL') ?? 'https://hackathon.bitgetops.com/v1';
+const MODEL = env('QWEN_MODEL') ?? 'qwen3.6-plus';
+const KEY = env('QWEN_API_KEY') ?? env('BITGET_QWEN_API_KEY');
 
 export const CLASSES = ['crypto_bleed', 'air_pocket', 'correlated_dump', 'halt_or_stale'];
 
